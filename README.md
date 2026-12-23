@@ -4,6 +4,23 @@ An AI agent that fixes issues in Python projects and proves the fix with tests.
 
 Give it a project and a bug report. It reads the code, writes a test that shows the bug, fixes the cause and runs all the tests. You get a patch and a report. Your own files are never changed.
 
+![Report from a real run: the humanize bug, test results before and after, and the one-line fix](docs/report.png)
+
+## Results so far
+
+Two bugs, both fixed by live Gemini models on the free tier:
+
+| Bug | Tests before | Tests after | Steps |
+|---|---|---|---|
+| [humanize](https://github.com/python-humanize/humanize), an open-source library: `ordinal(-1)` gave `-1th` instead of `-1st` | 747 passed | 748 passed | 12 |
+| [Bill splitter](examples/bill_splitter), a small demo app: crashed when ₹100 was split three ways | 7 passed | 8 passed | 27 |
+
+`gemini-3.5-flash-lite` wrote both fixes, after larger models were overloaded and issuefix switched over partway through. I also checked each fix with stricter tests the agent never saw, such as every ordinal from -2999 to 2999, and both passed. The [full humanize report](examples/humanize_report.html) shows every step; download it to view it. The 15 errors it lists were there before the fix: that run didn't have the `pytest-benchmark` package installed.
+
+Two bugs are too few for a success rate. A benchmark on more bugs is next.
+
+**Known weak spots:** the agent can leave harmless extra edits behind (it did in the bill splitter), and it accepts a fix with just one good test.
+
 ## Try it without an AI key
 
 You need Python 3.10 or newer and Git. Open a terminal in this folder:
@@ -75,3 +92,5 @@ The agent can't edit existing tests or test settings. If the check fails, it is 
 | `github.py`, `report.py`, `cli.py` | Issue download, HTML report, command line |
 
 Run the tests with `python -m pytest`.
+
+Built with help from AI tools.
