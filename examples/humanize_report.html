@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fix verified: ordinal() gives the wrong suffix for negative numbers</title><style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b2130;--dim:#5b6475;--line:#dfe3ea;--good:#0f7a4a;--bad:#b3261e;--warn:#8a5a00;
+--add:#e3f5ea;--del:#fde9e7;--code:#f1f3f7}
+@media(prefers-color-scheme:dark){:root{--bg:#12151c;--card:#1a1f29;--ink:#e7eaf0;--dim:#a0a9b8;--line:#2d3442;--good:#5fd39a;
+--bad:#ff8f85;--warn:#f0bd5c;--add:#143325;--del:#3d1f1e;--code:#12151c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px 20px 80px}h1{font-size:32px;line-height:1.2;margin:0 0 8px}
+h2{font-size:20px;margin:40px 0 12px}p{margin:0 0 12px}.dim{color:var(--dim)}
+.verified{color:var(--good)}.failed{color:var(--bad)}.unproven,.no_change{color:var(--warn)}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1px;background:var(--line);
+border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:24px 0}.nums div{background:var(--card);padding:14px 16px}
+.nums small{display:block;color:var(--dim)}.nums b{font-weight:600}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto;margin:0;
+font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px}
+.diff{padding:8px 0;max-height:none}.diff span{display:block;padding:0 14px;min-height:1.5em}.diff .a{background:var(--add)}
+.diff .d{background:var(--del)}.diff .h{color:var(--dim)}
+ol{list-style:none;margin:0;padding:0}li{border-top:1px solid var(--line);padding:14px 0}
+li p{white-space:pre-wrap;margin-bottom:8px}summary{cursor:pointer;overflow-wrap:anywhere}summary code{font-weight:600}
+details pre{margin-top:10px}code{font:14px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+</style></head><body><main>
+<p class="verified"><b>Fix verified</b></p><h1>ordinal() gives the wrong suffix for negative numbers</h1>
+<p class="dim">humanize, model: recording</p>
+<p style="white-space:pre-wrap">The new tests fail on the original code and pass now, and nothing broke.</p>
+<div class="nums"><div><small>Tests before</small><b>747 passed, 15 error, 148 skipped</b></div><div><small>Tests after</small><b>760 passed, 15 error, 148 skipped</b></div>
+<div><small>Tests proving the fix</small><b>6</b></div><div><small>Steps taken</small><b>9</b></div></div>
+<h2>The issue</h2><pre>    &gt;&gt;&gt; import humanize
+    &gt;&gt;&gt; humanize.ordinal(-1)
+    &#x27;-1th&#x27;
+
+I expected &#x27;-1st&#x27;. Positive numbers are fine.</pre>
+<h2>What was wrong</h2><p style="white-space:pre-wrap">ordinal() picked its suffix with value % 10 and value % 100. Python gives a positive remainder for negative numbers (-1 % 10 is 9), so -1 got the suffix for 9. The suffix now comes from the absolute value, while the number itself keeps its sign.</p>
+<h2>The change</h2><pre class="diff"><span class="h">diff --git a/src/humanize/number.py b/src/humanize/number.py</span><span class="h">index e5a2612..e9f22ff 100644</span><span class="h">--- a/src/humanize/number.py</span><span class="h">+++ b/src/humanize/number.py</span><span class="h">@@ -137,7 +137,8 @@ def ordinal(value: NumberOrString, gender: str = &quot;male&quot;) -&gt; str:</span><span class="">     except (TypeError, ValueError):</span><span class="">         return str(value)</span><span class="">     gender = &quot;male&quot; if gender == &quot;male&quot; else &quot;female&quot;</span><span class="d">-    digit = 0 if value % 100 in (11, 12, 13) else value % 10</span><span class="a">+    magnitude = abs(value)</span><span class="a">+    digit = 0 if magnitude % 100 in (11, 12, 13) else magnitude % 10</span><span class="">     return f&quot;{value}{P_(*_ORDINAL_SUFFIXES[gender][digit])}&quot;</span><span class=""> </span><span class=""> </span><span class="h">diff --git a/tests/test_ordinal_negative.py b/tests/test_ordinal_negative.py</span><span class="h">new file mode 100644</span><span class="h">index 0000000..7b40de5</span><span class="h">--- /dev/null</span><span class="h">+++ b/tests/test_ordinal_negative.py</span><span class="h">@@ -0,0 +1,29 @@</span><span class="a">+&quot;&quot;&quot;Negative ordinals use the same suffix as their positive counterparts.&quot;&quot;&quot;</span><span class="a">+</span><span class="a">+from __future__ import annotations</span><span class="a">+</span><span class="a">+import pytest</span><span class="a">+</span><span class="a">+import humanize</span><span class="a">+</span><span class="a">+</span><span class="a">+@pytest.mark.parametrize(</span><span class="a">+    &quot;test_input, expected&quot;,</span><span class="a">+    [</span><span class="a">+        (-1, &quot;-1st&quot;),</span><span class="a">+        (&quot;-2&quot;, &quot;-2nd&quot;),</span><span class="a">+        (-3, &quot;-3rd&quot;),</span><span class="a">+        (-4, &quot;-4th&quot;),</span><span class="a">+        (-9, &quot;-9th&quot;),</span><span class="a">+        (-11, &quot;-11th&quot;),</span><span class="a">+        (-12, &quot;-12th&quot;),</span><span class="a">+        (-13, &quot;-13th&quot;),</span><span class="a">+        (-21, &quot;-21st&quot;),</span><span class="a">+        (-89, &quot;-89th&quot;),</span><span class="a">+        (-101, &quot;-101st&quot;),</span><span class="a">+        (-111, &quot;-111th&quot;),</span><span class="a">+        (0, &quot;0th&quot;),</span><span class="a">+    ],</span><span class="a">+)</span><span class="a">+def test_ordinal_negative(test_input: int | str, expected: str) -&gt; None:</span><span class="a">+    assert humanize.ordinal(test_input) == expected</span></pre>
+<h2>Failed before, pass now</h2><ol><li><code>tests.test_ordinal_negative::test_ordinal_negative[-1--1st]</code></li><li><code>tests.test_ordinal_negative::test_ordinal_negative[-101--101st]</code></li><li><code>tests.test_ordinal_negative::test_ordinal_negative[-2--2nd]</code></li><li><code>tests.test_ordinal_negative::test_ordinal_negative[-21--21st]</code></li><li><code>tests.test_ordinal_negative::test_ordinal_negative[-3--3rd]</code></li><li><code>tests.test_ordinal_negative::test_ordinal_negative[-9--9th]</code></li></ol>
+<h2>What the agent did</h2><ol><li><p>I&#x27;ll find the ordinal function and its existing tests.</p><details><summary><code class=''>search</code> def ordinal</summary><pre>src/humanize/number.py:94: def ordinal(value: NumberOrString, gender: str = &quot;male&quot;) -&gt; str:</pre></details></li><li><details><summary><code class=''>search</code> ordinal(</summary><pre>src/humanize/number.py:94: def ordinal(value: NumberOrString, gender: str = &quot;male&quot;) -&gt; str:
+src/humanize/number.py:103: &gt;&gt;&gt; ordinal(1)
+src/humanize/number.py:105: &gt;&gt;&gt; ordinal(1002)
+src/humanize/number.py:107: &gt;&gt;&gt; ordinal(103)
+src/humanize/number.py:109: &gt;&gt;&gt; ordinal(4)
+src/humanize/number.py:111: &gt;&gt;&gt; ordinal(12)
+src/humanize/number.py:113: &gt;&gt;&gt; ordinal(101)
+src/humanize/number.py:115: &gt;&gt;&gt; ordinal(111)
+src/humanize/number.py:117: &gt;&gt;&gt; ordinal(&quot;something else&quot;)
+src/humanize/number.py:119: &gt;&gt;&gt; ordinal([1, 2, 3]) == &quot;[1, 2, 3]&quot;
+tests/test_benchmarks.py:73: def test_ordinal(benchmark: BenchmarkFixture) -&gt; None:
+tests/test_i18n.py:60: humanize.ordinal(value, gender=gender)
+tests/test_i18n.py:78: assert humanize.ordinal(5) == &quot;5th&quot;
+tests/test_i18n.py:84: assert humanize.ordinal(5) == &quot;5.&quot;
+tests/test_i18n.py:88: assert humanize.ordinal(5) == &quot;5ый&quot;
+tests/test_i18n.py:110: assert humanize.ordinal(5) == &quot;5th&quot;
+tests/test_i18n.py:375: assert humanize.ordinal(5) == expected_result
+tests/test_i18n.py:400: assert humanize.ordinal(number, gender=gender) == expected_result
+tests/test_number.py:37: def test_ordinal(test_input: str, expected: str) -&gt; None:
+tests/test_number.py:38: assert humanize.ordinal(test_input) == expected</pre></details></li><li><p>I&#x27;ll read the function and the current expectations.</p><details><summary><code class=''>read_file</code> src/humanize/number.py lines 90-160</summary><pre>   90          return &quot;+Inf&quot;
+   91      return &quot;&quot;
+   92  
+   93  
+   94  def ordinal(value: NumberOrString, gender: str = &quot;male&quot;) -&gt; str:
+   95      &quot;&quot;&quot;Converts an integer to its ordinal as a string.
+   96  
+   97      For example, 1 is &quot;1st&quot;, 2 is &quot;2nd&quot;, 3 is &quot;3rd&quot;, etc. Works for any integer or
+   98      anything `int()` will turn into an integer. Anything else will return the output
+   99      of str(value).
+  100  
+  101      Examples:
+  102          ```pycon
+  103          &gt;&gt;&gt; ordinal(1)
+  104          &#x27;1st&#x27;
+  105          &gt;&gt;&gt; ordinal(1002)
+  106          &#x27;1002nd&#x27;
+  107          &gt;&gt;&gt; ordinal(103)
+  108          &#x27;103rd&#x27;
+  109          &gt;&gt;&gt; ordinal(4)
+  110          &#x27;4th&#x27;
+  111          &gt;&gt;&gt; ordinal(12)
+  112          &#x27;12th&#x27;
+  113          &gt;&gt;&gt; ordinal(101)
+  114          &#x27;101st&#x27;
+  115          &gt;&gt;&gt; ordinal(111)
+  116          &#x27;111th&#x27;
+  117          &gt;&gt;&gt; ordinal(&quot;something else&quot;)
+  118          &#x27;something else&#x27;
+  119          &gt;&gt;&gt; ordinal([1, 2, 3]) == &quot;[1, 2, 3]&quot;
+  120          True
+  121  
+  122          ```
+  123  
+  124      Args:
+  125          value (int, str, float): Integer to convert.
+  126          gender (str): Gender for translations. Accepts either &quot;male&quot; or &quot;female&quot;.
+  127  
+  128      Returns:
+  129          str: Ordinal string.
+  130      &quot;&quot;&quot;
+  131      import math
+  132  
+  133      try:
+  134          if not math.isfinite(float(value)):
+  135              return _format_not_finite(float(value))
+  136          value = int(value)
+  137      except (TypeError, ValueError):
+  138          return str(value)
+  139      gender = &quot;male&quot; if gender == &quot;male&quot; else &quot;female&quot;
+  140      digit = 0 if value % 100 in (11, 12, 13) else value % 10
+  141      return f&quot;{value}{P_(*_ORDINAL_SUFFIXES[gender][digit])}&quot;
+  142  
+  143  
+  144  def intcomma(value: NumberOrString, ndigits: int | None = None) -&gt; str:
+  145      &quot;&quot;&quot;Converts an integer to a string containing commas every three digits.
+  146  
+  147      For example, 3000 becomes &quot;3,000&quot; and 45000 becomes &quot;45,000&quot;. To maintain some
+  148      compatibility with Django&#x27;s `intcomma`, this function also accepts floats.
+  149  
+  150      Examples:
+  151          ```pycon
+  152          &gt;&gt;&gt; intcomma(100)
+  153          &#x27;100&#x27;
+  154          &gt;&gt;&gt; intcomma(&quot;1000&quot;)
+  155          &#x27;1,000&#x27;
+  156          &gt;&gt;&gt; intcomma(1_000_000)
+  157          &#x27;1,000,000&#x27;
+  158          &gt;&gt;&gt; intcomma(1_234_567.25)
+  159          &#x27;1,234,567.25&#x27;
+  160          &gt;&gt;&gt; intcomma(1234.5454545, 2)
+... file has 614 lines</pre></details></li><li><details><summary><code class=''>read_file</code> tests/test_number.py lines 1-42</summary><pre>    1  &quot;&quot;&quot;Number tests.&quot;&quot;&quot;
+    2  
+    3  from __future__ import annotations
+    4  
+    5  import math
+    6  import typing
+    7  
+    8  import pytest
+    9  
+   10  import humanize
+   11  from humanize import number
+   12  
+   13  
+   14  @pytest.mark.parametrize(
+   15      &quot;test_input, expected&quot;,
+   16      [
+   17          (&quot;1&quot;, &quot;1st&quot;),
+   18          (&quot;2&quot;, &quot;2nd&quot;),
+   19          (&quot;3&quot;, &quot;3rd&quot;),
+   20          (&quot;4&quot;, &quot;4th&quot;),
+   21          (&quot;11&quot;, &quot;11th&quot;),
+   22          (&quot;12&quot;, &quot;12th&quot;),
+   23          (&quot;13&quot;, &quot;13th&quot;),
+   24          (&quot;101&quot;, &quot;101st&quot;),
+   25          (&quot;102&quot;, &quot;102nd&quot;),
+   26          (&quot;103&quot;, &quot;103rd&quot;),
+   27          (&quot;111&quot;, &quot;111th&quot;),
+   28          (&quot;something else&quot;, &quot;something else&quot;),
+   29          (None, &quot;None&quot;),
+   30          (math.nan, &quot;NaN&quot;),
+   31          (math.inf, &quot;+Inf&quot;),
+   32          (-math.inf, &quot;-Inf&quot;),
+   33          (&quot;nan&quot;, &quot;NaN&quot;),
+   34          (&quot;-inf&quot;, &quot;-Inf&quot;),
+   35      ],
+   36  )
+   37  def test_ordinal(test_input: str, expected: str) -&gt; None:
+   38      assert humanize.ordinal(test_input) == expected
+   39  
+   40  
+   41  @pytest.mark.parametrize(
+   42      &quot;test_args, expected&quot;,
+... file has 379 lines</pre></details></li><li><p>The suffix is chosen with value % 10. In Python, -1 % 10 is 9, not 1, so negative numbers pick the wrong suffix; the check for 11, 12 and 13 has the same flaw. The docstring promises this works for any integer. I&#x27;ll write tests, see them fail, then choose the suffix from the absolute value.</p><details><summary><code class=''>write_file</code> tests/test_ordinal_negative.py</summary><pre>&quot;&quot;&quot;Negative ordinals use the same suffix as their positive counterparts.&quot;&quot;&quot;
+
+from __future__ import annotations
+
+import pytest
+
+import humanize
+
+
+@pytest.mark.parametrize(
+    &quot;test_input, expected&quot;,
+    [
+        (-1, &quot;-1st&quot;),
+        (&quot;-2&quot;, &quot;-2nd&quot;),
+        (-3, &quot;-3rd&quot;),
+        (-4, &quot;-4th&quot;),
+        (-9, &quot;-9th&quot;),
+        (-11, &quot;-11th&quot;),
+        (-12, &quot;-12th&quot;),
+        (-13, &quot;-13th&quot;),
+        (-21, &quot;-21st&quot;),
+        (-89, &quot;-89th&quot;),
+        (-101, &quot;-101st&quot;),
+        (-111, &quot;-111th&quot;),
+        (0, &quot;0th&quot;),
+    ],
+)
+def test_ordinal_negative(test_input: int | str, expected: str) -&gt; None:
+    assert humanize.ordinal(test_input) == expected
+</pre><pre>Saved tests/test_ordinal_negative.py</pre></details></li><li><details><summary><code class=''>run_tests</code> tests/test_ordinal_negative.py</summary><pre>Result: 7 passed, 6 failed (0.3s)
+
+FFF.F...F.F..                                                            [100%]
+=================================== FAILURES ===================================
+________________________ test_ordinal_negative[-1--1st] ________________________
+tests/test_ordinal_negative.py:29: in test_ordinal_negative
+    assert humanize.ordinal(test_input) == expected
+E   AssertionError: assert &#x27;-1th&#x27; == &#x27;-1st&#x27;
+E     
+E     - -1st
+E     ?   -
+E     + -1th
+E     ?    +
+________________________ test_ordinal_negative[-2--2nd] ________________________
+tests/test_ordinal_negative.py:29: in test_ordinal_negative
+    assert humanize.ordinal(test_input) == expected
+E   AssertionError: assert &#x27;-2th&#x27; == &#x27;-2nd&#x27;
+E     
+E     - -2nd
+E     + -2th
+________________________ test_ordinal_negative[-3--3rd] ________________________
+tests/test_ordinal_negative.py:29: in test_ordinal_negative
+    assert humanize.ordinal(test_input) == expected
+E   AssertionError: assert &#x27;-3th&#x27; == &#x27;-3rd&#x27;
+E     
+E     - -3rd
+E     + -3th
+________________________ test_ordinal_negative[-9--9th] ________________________
+tests/test_ordinal_negative.py:29: in test_ordinal_negative
+    assert humanize.ordinal(test_input) == expected
+E   AssertionError: assert &#x27;-9st&#x27; == &#x27;-9th&#x27;
+E     
+E     - -9th
+E     ?    -
+E     + -9st
+E     ?   +
+_______________________ test_ordinal_negative[-21--21st] _______________________
+tests/test_ordinal_negative.py:29: in test_ordinal_negative
+    assert humanize.ordinal(test_input) == expected
+E   AssertionError: assert &#x27;-21th&#x27; == &#x27;-21st&#x27;
+E     
+E     - -21st
+E     ?    -
+E     + -21th
+E     ?     +
+______________________ test_ordinal_negative[-101--101st] ______________________
+tests/test_ordinal_negative.py:29: in test_ordinal_negative
+    assert humanize.ordinal(test_input) == expected
+E   AssertionError: assert &#x27;-101th&#x27; == &#x27;-101st&#x27;
+E     
+E     - -101st
+E     ?     -
+E     + -101th
+E     ?      +
+=========================== short test summary info ============================
+FAILED tests/test_ordinal_negative.py::test_ordinal_negative[-1--1st] - Asser...
+FAILED tests/test_ordinal_negative.py::test_ordinal_negative[-2--2nd] - Asser...
+FAILED tests/test_ordinal_negative.py::test_ordinal_negative[-3--3rd] - Asser...
+FAILED tests/test_ordinal_negative.py::test_ordinal_negative[-9--9th] - Asser...
+FAILED tests/test_ordinal_negative.py::test_ordinal_negative[-21--21st] - Ass...
+FAILED tests/test_ordinal_negative.py::test_ordinal_negative[-101--101st] - A...
+6 failed, 7 passed in 0.03s
+</pre></details></li><li><details><summary><code class=''>edit_file</code> src/humanize/number.py</summary><pre class="diff"><span class="d">-     digit = 0 if value % 100 in (11, 12, 13) else value % 10</span><span class="d">-     return f&quot;{value}{P_(*_ORDINAL_SUFFIXES[gender][digit])}&quot;</span><span class="a">+     magnitude = abs(value)</span><span class="a">+     digit = 0 if magnitude % 100 in (11, 12, 13) else magnitude % 10</span><span class="a">+     return f&quot;{value}{P_(*_ORDINAL_SUFFIXES[gender][digit])}&quot;</span></pre><pre>Saved src/humanize/number.py</pre></details></li><li><details><summary><code class=''>run_tests</code> all tests</summary><pre>Result: 760 passed, 15 error, 148 skipped (1.5s)
+
+...............EEEEEEEEEEEEEEE.......................................... [  7%]
+..................................ssssssssssssssssssssssssssssssssssssss [ 15%]
+sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss. [ 23%]
+.....sssssssssssssssssssssssssssssssssssssss............................ [ 31%]
+........................................................................ [ 39%]
+........................................................................ [ 46%]
+........................................................................ [ 54%]
+........................................................................ [ 62%]
+........................................................................ [ 70%]
+........................................................................ [ 78%]
+........................................................................ [ 85%]
+........................................................................ [ 93%]
+...........................................................              [100%]
+==================================== ERRORS ====================================
+_______________________ ERROR at setup of test_apnumber ________________________
+file ./tests/test_benchmarks.py, line 24
+  def test_apnumber(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:24
+_________________________ ERROR at setup of test_clamp _________________________
+file ./tests/test_benchmarks.py, line 28
+  def test_clamp(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:28
+______________________ ERROR at setup of test_fractional _______________________
+file ./tests/test_benchmarks.py, line 32
+  def test_fractional(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:32
+_______________________ ERROR at setup of test_intcomma ________________________
+file ./tests/test_benchmarks.py, line 36
+  def test_intcomma(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite
+... [1456 characters left out] ...
+testconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:44
+_____________________ ERROR at setup of test_natural_list ______________________
+file ./tests/test_benchmarks.py, line 48
+  def test_natural_list(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:48
+______________________ ERROR at setup of test_naturaldate ______________________
+file ./tests/test_benchmarks.py, line 52
+  def test_naturaldate(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:52
+______________________ ERROR at setup of test_naturalday _______________________
+file ./tests/test_benchmarks.py, line 56
+  def test_naturalday(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:56
+_____________________ ERROR at setup of test_naturaldelta ______________________
+file ./tests/test_benchmarks.py, line 60
+  def test_naturaldelta(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:60
+______________________ ERROR at setup of test_naturalsize ______________________
+file ./tests/test_benchmarks.py, line 64
+  def test_naturalsize(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:64
+______________________ ERROR at setup of test_naturaltime ______________________
+file ./tests/test_benchmarks.py, line 68
+  def test_naturaltime(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:68
+________________________ ERROR at setup of test_ordinal ________________________
+file ./tests/test_benchmarks.py, line 73
+  def test_ordinal(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:73
+_____________________ ERROR at setup of test_precisedelta ______________________
+file ./tests/test_benchmarks.py, line 77
+  def test_precisedelta(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:77
+______________________ ERROR at setup of test_scientific _______________________
+file ./tests/test_benchmarks.py, line 81
+  def test_scientific(benchmark: BenchmarkFixture) -&gt; None:
+E       fixture &#x27;benchmark&#x27; not found
+&gt;       available fixtures: _warmup_i18n, anyio_backend, anyio_backend_name, anyio_backend_options, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, platformdirs_isolated, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory
+&gt;       use &#x27;pytest --fixtures [testpath]&#x27; for help on them.
+
+./tests/test_benchmarks.py:81
+=========================== short test summary info ============================
+ERROR tests/test_benchmarks.py::test_apnumber
+ERROR tests/test_benchmarks.py::test_clamp
+ERROR tests/test_benchmarks.py::test_fractional
+ERROR tests/test_benchmarks.py::test_intcomma
+ERROR tests/test_benchmarks.py::test_intword
+ERROR tests/test_benchmarks.py::test_metric
+ERROR tests/test_benchmarks.py::test_natural_list
+ERROR tests/test_benchmarks.py::test_naturaldate
+ERROR tests/test_benchmarks.py::test_naturalday
+ERROR tests/test_benchmarks.py::test_naturaldelta
+ERROR tests/test_benchmarks.py::test_naturalsize
+ERROR tests/test_benchmarks.py::test_naturaltime
+ERROR tests/test_benchmarks.py::test_ordinal
+ERROR tests/test_benchmarks.py::test_precisedelta
+ERROR tests/test_benchmarks.py::test_scientific
+760 passed, 148 skipped, 15 errors in 1.18s
+</pre></details></li><li><p>The negative cases now pass and the results of the existing tests are unchanged.</p><details><summary><code class=''>finish</code> </summary><pre>Accepted. The new tests fail on the original code and pass now, and nothing broke.</pre></details></li></ol></main></body></html>
